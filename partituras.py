@@ -198,7 +198,7 @@ if __name__ == "__main__":
     # Exemplo comum de instalação do MuseScore 4
     MUSESCORE_CMD = r"C:\Program Files\MuseScore 4\bin\MuseScore4.exe"
 
-    instrumentos =["Tuba", "Trombone", "Trompete"]
+    instrumentos =["Tuba", "Trombone", "Trompete", "Bombardino]
     pastas_alvo = {}
 
     print("--- Configuração do Pipeline de Partituras ---")
