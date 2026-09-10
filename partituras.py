@@ -47,7 +47,7 @@ MAPEAMENTOS = {
 def executar_audiveris(caminho_pdf, pasta_saida, executavel_audiveris):
     """Executa o Audiveris em modo headless para converter PDF em MXL."""
     print(f"[{caminho_pdf.name}] Iniciando OMR via Audiveris...")
-    comando =[
+    comando = [
         executavel_audiveris,
         "-batch",
         "-export",
@@ -55,20 +55,22 @@ def executar_audiveris(caminho_pdf, pasta_saida, executavel_audiveris):
         str(caminho_pdf)
     ]
     
-    # Executamos o processo. Não vamos interromper a execução baseando-se no 'returncode'
-    # porque o Audiveris frequentemente retorna erro para 'Warnings' musicais (ex: compassos
-    # com tempos faltando) mas ainda assim gera o arquivo XML utilizável.
-    subprocess.run(comando, capture_output=True, text=True)
+    subprocess.run(comando, capture_output=True, text=True, encoding='utf-8', errors='replace')
     
-    # O log confirmou que a versão atual do executável salva o .mxl diretamente na pasta_saida
-    mxl_gerado = pasta_saida / f"{caminho_pdf.stem}.mxl"
+    # Busca todos os arquivos .mxl gerados que começam com o nome do arquivo original.
+    # Isso resolve o problema de PDFs com múltiplas partituras que geram sufixos como .mvt1, .mvt2, etc.
+    mxl_gerados = list(pasta_saida.glob(f"{caminho_pdf.stem}*.mxl"))
     
-    if mxl_gerado.exists():
-        return mxl_gerado
+    # Filtra para garantir que não pegue arquivos que já passaram pelo processo de dedilhado
+    mxl_gerados = [f for f in mxl_gerados if "_pistos" not in f.name]
+    
+    if mxl_gerados:
+        return mxl_gerados
     else:
-        print(f"Erro Crítico: O Audiveris falhou e não gerou o arquivo {mxl_gerado.name}.")
-        return None
-    
+        print(f"Erro Crítico: O Audiveris falhou e não gerou arquivos .mxl para {caminho_pdf.name}.")
+        return []
+
+        
 def aplicar_dedilhado(caminho_mxl, instrumento):
     print(f"[{caminho_mxl.name}] Aplicando dedilhados para {instrumento}...")
     mapa = MAPEAMENTOS[instrumento]
@@ -151,9 +153,8 @@ def processar_pasta(pasta_entrada, instrumento, cmd_audiveris, cmd_musescore):
         print(f"Pasta {pasta} não encontrada. Pulando...")
         return
         
-    # Expansão para suportar imagens além de PDFs
-    extensoes_suportadas =["*.pdf", "*.png", "*.jpg", "*.jpeg"]
-    arquivos =[]
+    extensoes_suportadas = ["*.pdf", "*.png", "*.jpg", "*.jpeg"]
+    arquivos = []
     for ext in extensoes_suportadas:
         arquivos.extend(pasta.glob(ext))
 
@@ -163,30 +164,32 @@ def processar_pasta(pasta_entrada, instrumento, cmd_audiveris, cmd_musescore):
 
     print(f"\n==== INICIANDO PROCESSAMENTO: {instrumento.upper()} ====")
     for arquivo in arquivos:
-        # Pula arquivos finais já processados (independentemente de terem vindo de PDF ou Imagem)
         if "_FINAL" in arquivo.name: 
             print(f"[{arquivo.name}] Ignorado (já processado).")
             continue
             
         print(f"\n--- Processando: {arquivo.name} ---")
         
-        # Etapa 1: OMR (Aceita PDF, PNG, JPG e gera .mxl)
-        mxl_original = executar_audiveris(arquivo, pasta, cmd_audiveris)
-        if not mxl_original: 
-            print(f"Erro ao executar Audiveris para {arquivo.name}.")
+        # Etapa 1: OMR (Agora retorna uma lista de arquivos)
+        mxl_originais = executar_audiveris(arquivo, pasta, cmd_audiveris)
+        if not mxl_originais: 
             continue
         
-        # Etapa 2: Dedilhado
-        mxl_editado = aplicar_dedilhado(mxl_original, instrumento)
-        if not mxl_editado: 
-            print(f"Erro ao aplicar dedilhados para {arquivo.name}.")
-            continue
-        
-        # Etapa 3: Renderização (Gera sempre um .pdf final, mesmo se a entrada for imagem)
-        pdf_final = executar_musescore(mxl_editado, cmd_musescore)
-        if pdf_final:
-            print(f"SUCESSO: {pdf_final.name} gerado.")
-
+        # Itera sobre cada movimento/partitura gerada pelo Audiveris
+        for mxl_original in mxl_originais:
+            print(f"  -> Aplicando dedilhado no movimento: {mxl_original.name}")
+            
+            # Etapa 2: Dedilhado
+            mxl_editado = aplicar_dedilhado(mxl_original, instrumento)
+            if not mxl_editado: 
+                print(f"Erro ao aplicar dedilhados para {mxl_original.name}.")
+                continue
+            
+            # Etapa 3: Renderização
+            pdf_final = executar_musescore(mxl_editado, cmd_musescore)
+            if pdf_final:
+                print(f"SUCESSO: {pdf_final.name} gerado.")
+                
 
 if __name__ == "__main__":
     # Caminhos executáveis (ATENÇÃO: Substitua pelos caminhos reais no seu computador)
@@ -198,7 +201,7 @@ if __name__ == "__main__":
     # Exemplo comum de instalação do MuseScore 4
     MUSESCORE_CMD = r"C:\Program Files\MuseScore 4\bin\MuseScore4.exe"
 
-    instrumentos =["Tuba", "Trombone", "Trompete", "Bombardino]
+    instrumentos =["Tuba", "Trombone", "Trompete", "Bombardino"]
     pastas_alvo = {}
 
     print("--- Configuração do Pipeline de Partituras ---")
